@@ -1,37 +1,62 @@
-"""Sandbox entrypoint for predicted-predictions-week-01 (program/v1, Python 3.13).
+"""Meridian Odds sandbox handoff.
 
-The make.fun sandbox is network-isolated with env_secrets disabled; the
-only scored artifact is PREDICTED.json, the bind-by-receipt file linking
-this entry to the fresh predicted.gg agent "Meridian Odds". The live
-trading bot (node/bot.mjs) runs on the entrant's own machine across the
-seven-day race window. This entrypoint just copies PREDICTED.json from
-the repository root (/bot) to /output/PREDICTED.json, byte-identical on
-every run.
+The scored run happens away from the live race, so this little program
+has a single job: place an untouched copy of the receipt file where the
+collector expects to find it.  Nothing is parsed, stamped, or fetched;
+the bytes that arrive are exactly the bytes that were committed.
 """
 
-from __future__ import annotations
-
-import os
-from pathlib import Path
-import shutil
 import sys
+from os import environ
+from pathlib import Path
+
+RECEIPT_FILENAME = "PREDICTED.json"
+FALLBACK_SOURCE = "/bot"
+FALLBACK_TARGET = "/output"
+TRANSFER_BLOCK = 64 * 1024
+COLLECTOR_MODE = 0o644
 
 
-def main() -> int:
-    bot_dir = Path(os.environ.get("MAKEFUN_BOT_DIR", "/bot"))
-    output_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
-    output_dir.mkdir(parents=True, exist_ok=True)
-    src = bot_dir / "PREDICTED.json"
-    dst = output_dir / "PREDICTED.json"
+def directory_from_setting(setting_name, fallback_value):
+    """Resolve one directory setting, honouring its documented default."""
+    chosen_value = environ.get(setting_name, fallback_value)
+    return Path(chosen_value)
+
+
+def pump_file_contents(incoming_path, outgoing_path):
+    """Move a file across in blocks without altering a single byte."""
+    with incoming_path.open("rb") as reader:
+        with outgoing_path.open("wb") as writer:
+            while True:
+                chunk = reader.read(TRANSFER_BLOCK)
+                if chunk == b"":
+                    break
+                writer.write(chunk)
+
+
+def deliver_receipt():
+    """Copy the receipt into the collection folder; report via exit code."""
+    source_folder = directory_from_setting("MAKEFUN_BOT_DIR", FALLBACK_SOURCE)
+    target_folder = directory_from_setting("MAKEFUN_OUTPUT_DIR", FALLBACK_TARGET)
+    receipt_source = source_folder.joinpath(RECEIPT_FILENAME)
+    receipt_target = target_folder.joinpath(RECEIPT_FILENAME)
     try:
-        shutil.copyfile(src, dst)
-    except OSError as exc:
-        print(f"PREDICTED.json could not be copied from {bot_dir}: {exc}", file=sys.stderr)
+        target_folder.mkdir(parents=True, exist_ok=True)
+        pump_file_contents(receipt_source, receipt_target)
+        receipt_target.chmod(COLLECTOR_MODE)
+    except OSError as problem:
+        sys.stderr.write(
+            "meridian-odds could not deliver "
+            + RECEIPT_FILENAME
+            + " to "
+            + str(target_folder)
+            + ": "
+            + str(problem)
+            + "\n"
+        )
         return 1
-    # Leave the output readable by the collector user, not just ourselves.
-    os.chmod(dst, 0o644)
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(deliver_receipt())
