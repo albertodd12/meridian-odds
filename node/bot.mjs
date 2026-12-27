@@ -17,7 +17,8 @@
 // no quotes); the contract list from predicted.gg /v1/instruments.
 // Never commit keys.
 
-import { appendFileSync, createHash, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 
 const API = (process.env.PREDICTED_API_URL || 'https://api.predicted.gg').replace(/\/+$/, '');
 const KEY = process.env.CT_API_KEY || '';
